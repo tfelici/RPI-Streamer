@@ -27,7 +27,7 @@ import re
 import os
 from datetime import datetime
 from typing import Dict, List, Optional
-from utils import generate_gps_track_id, calculate_distance, cleanup_pidfile, load_settings, save_settings, get_hardwareid, STREAMER_DATA_DIR, copy_executables_to_usb, find_usb_storage
+from utils import generate_gps_track_id, calculate_distance, cleanup_pidfile, load_settings, save_settings, get_hardwareid, STREAMER_DATA_DIR, copy_executables_to_usb, get_tracks_dir, track_file_header, format_track_point
 from gps_client import get_gnss_location
 
 # GPS functionality available via GPS daemon client
@@ -347,21 +347,15 @@ class GPSTracker:
 
     def _setup_track_storage(self) -> bool:
         """Set up track file storage (USB or local), similar to video recording storage"""
-        # Check for USB storage first
-        self.usb_mount = find_usb_storage()
+        track_dir, self.usb_mount = get_tracks_dir()
         
         if self.usb_mount:
             print(f"Using USB storage at {self.usb_mount} for tracks")
-            track_dir = os.path.join(self.usb_mount, 'streamerData', 'tracks')
             # Copy executables to USB if using USB storage
             copy_result = copy_executables_to_usb(self.usb_mount)
             print(f"USB executables copy result: {copy_result}")
         else:
             print(f"No USB storage found, using local disk for tracks")
-            track_dir = os.path.join(STREAMER_DATA_DIR, 'tracks')
-        
-        # Create tracks directory
-        os.makedirs(track_dir, exist_ok=True)
         
         # Create track file path - using .tsv (tab-separated values) for crash resistance
         self.track_file_path = os.path.join(track_dir, f"{self.track_id}.tsv")
@@ -369,15 +363,7 @@ class GPSTracker:
         # Initialize track file with header and metadata as comments
         try:
             with open(self.track_file_path, 'w') as f:
-                # Write metadata as comments at the top
-                f.write(f"# Track ID: {self.track_id}\n")
-                f.write(f"# Username: {self.username}\n")
-                f.write(f"# Domain: {self.domain}\n")
-                f.write(f"# Start Time: {datetime.now().isoformat()}\n")
-                f.write(f"# Platform: {self.platform}\n")
-                f.write("#\n")
-                # Write header row
-                f.write("timestamp\tlatitude\tlongitude\taltitude\taccuracy\taltitudeAccuracy\theading\tspeed\n")
+                f.write(track_file_header(self.track_id, self.username, self.domain, self.platform))
             print(f"Track file initialized: {self.track_file_path}")
             return True
         except Exception as e:
@@ -390,25 +376,8 @@ class GPSTracker:
             return False
             
         try:
-            # Extract location data
-            location = coordinate['location']
-            timestamp = coordinate['timestamp']
-            
-            # Format values, using empty string for None values
-            values = [
-                str(timestamp),
-                str(location['latitude']),
-                str(location['longitude']),
-                str(location.get('altitude', '')),
-                str(location.get('accuracy', '')),
-                str(location.get('altitudeAccuracy', '')),
-                str(location.get('heading', '')),
-                str(location.get('speed', ''))
-            ]
-            
-            # Write as tab-delimited line
             with open(self.track_file_path, 'a') as f:
-                f.write('\t'.join(values) + '\n')
+                f.write(format_track_point(coordinate['timestamp'], coordinate['location']))
             
             # Note: USB sync is handled by the cleanup_pidfile function and stop_tracking()
             # No need to sync after every coordinate - this would hurt performance
@@ -693,7 +662,8 @@ class GPSTracker:
                     
                     # Remove successfully synced coordinates
                     if 'timestamps' in parsed_data:
-                        synced_timestamps = parsed_data['timestamps']
+                        # The server returns the timestamps as strings
+                        synced_timestamps = {int(timestamp) for timestamp in parsed_data['timestamps']}
                         print(f"Server confirmed {len(synced_timestamps)} coordinates synced")
                         
                         # Remove synced coordinates from local storage

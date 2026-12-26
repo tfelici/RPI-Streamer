@@ -34,6 +34,7 @@ from datetime import datetime
 from pathlib import Path
 from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
 from utils import list_audio_inputs, list_video_inputs, find_usb_storage, move_file_to_usb, copy_executables_to_usb, DEFAULT_SETTINGS, SETTINGS_FILE, STREAMER_DATA_DIR,HEARTBEAT_FILE, is_streaming, is_recording, is_pid_running, STREAM_PIDFILE, is_gps_tracking, get_gps_tracking_status, load_settings, save_settings, get_hardwareid, get_app_version, get_active_recording_info, add_files_from_path, load_wifi_settings, save_wifi_settings, get_wifi_mode_status, reset_modem_at_command, load_cellular_settings, save_cellular_settings, get_cellular_status, get_video_duration_mediainfo
+import phone_track
 
 # Use pymediainfo for fast video duration extraction - now imported in utils.py
 #this is a test
@@ -783,6 +784,30 @@ def gps_status():
     """Get current GPS tracking status including hardware details"""
     status = get_gps_tracking_status()
     return jsonify(status)
+
+@app.route('/phone-track', methods=['POST'])
+def phone_track_points():
+    """Record GPS points sent by the mobile app during a flight. Same request and reply as addpoints
+    in the server's trackflight.php, so that the app uploads to both with the same code, plus
+    phonetime. The app sends points again until their timestamps are returned, and stops sending for
+    this flight after a 4xx."""
+    # Points of the whole flight can arrive at once; the default limit is only 500 kB
+    request.max_form_memory_size = 32 * 1024 * 1024
+    try:
+        coordinates = json.loads(request.form.get('coordinates', ''))
+        phone_time = float(request.form.get('phonetime', ''))
+        # When the streamer's own GPS is recording this flight, just accept the points
+        if not is_gps_tracking():
+            phone_track.record_points(request.args.get('trackid', ''), phone_time, coordinates)
+        return jsonify({
+            'timestamps': [point['timestamp'] for point in coordinates],
+            'error': ''
+        })
+    except (ValueError, TypeError, KeyError) as e:
+        return jsonify({'error': f'Invalid request: {e}'}), 400
+    except OSError as e:
+        logger.error(f"Error recording phone track: {e}")
+        return jsonify({'error': str(e)}), 500
 
 @app.route('/gps-tracks')
 def gps_tracks():

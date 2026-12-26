@@ -798,6 +798,33 @@ def find_usb_storage():
     return None
 
 
+# GPS track files - written by gps_tracker.py and phone_track.py, read by the Streamer Viewer
+TRACK_COLUMNS = ('latitude', 'longitude', 'altitude', 'accuracy', 'altitudeAccuracy', 'heading', 'speed')
+
+def get_tracks_dir():
+    """Return (tracks directory, USB mount or None), creating the directory if needed"""
+    usb_mount = find_usb_storage()
+    base_dir = os.path.join(usb_mount, 'streamerData') if usb_mount else STREAMER_DATA_DIR
+    track_dir = os.path.join(base_dir, 'tracks')
+    os.makedirs(track_dir, exist_ok=True)
+    return track_dir, usb_mount
+
+def track_file_header(track_id, username, domain, platform) -> str:
+    """Metadata comments and the column names, for the top of a track file"""
+    return (f"# Track ID: {track_id}\n"
+            f"# Username: {username}\n"
+            f"# Domain: {domain}\n"
+            f"# Start Time: {datetime.now().isoformat()}\n"
+            f"# Platform: {platform}\n"
+            "#\n"
+            + '\t'.join(('timestamp',) + TRACK_COLUMNS) + '\n')
+
+def format_track_point(timestamp, location) -> str:
+    """One line of a track file. Missing values are left empty: the viewer skips the whole point
+    if a value isn't a number"""
+    values = [location.get(name) for name in TRACK_COLUMNS]
+    return '\t'.join([str(timestamp)] + ['' if value is None else str(value) for value in values]) + '\n'
+
 # Recording and file management functions
 
 def get_active_recording_info():

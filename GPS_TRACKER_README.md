@@ -140,6 +140,15 @@ The GPS daemon supports multiple data sources through a unified configuration sy
 - **Service State**: `gps-startup.service` enabled with motion detection
 - **Use Case**: Efficient power usage, automatic flight detection
 
+### Track from the Mobile App (no GPS receiver needed)
+
+When the mobile app starts video on this device during a flight, it also uploads the flight's track here, so the Streamer Viewer can show both.
+
+- Endpoint: `POST /phone-track?command=addpoints&trackid=<id>`, the same request and reply as the server's `trackflight.php`, plus `phonetime` (the phone's clock). Handled by `phone_track.py`
+- Saved as `streamerData/tracks/<id>.tsv` on the USB stick, or on the SD card if there is none, in the same format as this tracker's files
+- Times are converted to this device's clock, which also names the video files
+- Ignored while this device's own GPS tracking is running
+
 ## GPS Source Configuration
 
 ### Web Interface (Recommended)
