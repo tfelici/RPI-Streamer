@@ -1046,8 +1046,7 @@ def copy_executables_to_usb(usb_path):
             return False
 
     try:
-        # Robust executable synchronization using staging process
-        print("Synchronizing executables to USB drive using staging process...")
+        print("Synchronizing viewers to USB drive...")
         src_exec_dir = os.path.join(parent_dir, 'executables')
         
         if not os.path.isdir(src_exec_dir):
@@ -1055,90 +1054,34 @@ def copy_executables_to_usb(usb_path):
             result['errors'].append(f"Executables directory not found: {src_exec_dir}")
             return result
 
-        # Step 1: Rename all existing files on USB by appending ".orig"
-        print("Step 1: Staging existing USB files...")
-        existing_files = []
-        if os.path.exists(usb_path):
-            for item in os.listdir(usb_path):
-                item_path = os.path.join(usb_path, item)
-                if os.path.isfile(item_path) and not item.endswith('.orig'):
-                    orig_path = f"{item_path}.orig"
-                    try:
-                        os.rename(item_path, orig_path)
-                        existing_files.append(item)
-                        print(f"  Staged: {item} -> {item}.orig")
-                    except Exception as e:
-                        print(f"  Warning: Could not stage {item}: {e}")
-
-        # Step 2: Process each executable from local directory
-        print("Step 2: Processing local executables...")
+        # Only ever touch the viewer files: anything else on the drive belongs to the user
         for src_name, fname in USB_VIEWERS.items():
             src_f = os.path.join(src_exec_dir, src_name)
             dst_f = os.path.join(usb_path, fname)
-            orig_f = f"{dst_f}.orig"
+            temp_f = f"{dst_f}.part"
             
             if not os.path.isfile(src_f):
                 print(f"  Warning: {src_name} is not on this streamer, skipping")
                 result['errors'].append(f"Viewer not found: {src_f}")
-            else:
-                action_taken = None
-                
-                # Check if we have a staged version to compare with
-                if os.path.exists(orig_f):
-                    if files_are_identical(src_f, orig_f):
-                        # Files are identical - restore the original
-                        try:
-                            os.rename(orig_f, dst_f)
-                            action_taken = "restored (identical)"
-                            print(f"  Restored: {fname} (identical to local)")
-                        except Exception as e:
-                            print(f"  Error restoring {fname}: {e}")
-                            action_taken = "error_restoring"
-                    else:
-                        # Files differ - copy new version and remove staged file
-                        try:
-                            shutil.copy2(src_f, dst_f)
-                            os.remove(orig_f)
-                            size_mb = os.path.getsize(dst_f) / (1024 * 1024)
-                            action_taken = "updated"
-                            result['executables_copied'] += 1
-                            print(f"  Updated: {fname} ({size_mb:.2f} MB) - content differs")
-                        except Exception as e:
-                            print(f"  Error updating {fname}: {e}")
-                            action_taken = "error_updating"
-                else:
-                    # No staged version - this is a new file
-                    try:
-                        shutil.copy2(src_f, dst_f)
-                        size_mb = os.path.getsize(dst_f) / (1024 * 1024)
-                        action_taken = "added"
-                        result['executables_copied'] += 1
-                        print(f"  Added: {fname} ({size_mb:.2f} MB) - new executable")
-                    except Exception as e:
-                        print(f"  Error adding {fname}: {e}")
-                        action_taken = "error_adding"
-
-        # Step 3: Clean up any remaining .orig files (these are obsolete)
-        print("Step 3: Cleaning up obsolete files...")
-        removed_count = 0
-        if os.path.exists(usb_path):
-            for item in os.listdir(usb_path):
-                if item.endswith('.orig'):
-                    orig_path = os.path.join(usb_path, item)
-                    try:
-                        os.remove(orig_path)
-                        removed_count += 1
-                        original_name = item[:-5]  # Remove '.orig' suffix
-                        print(f"  Removed obsolete: {original_name} (no longer needed)")
-                    except Exception as e:
-                        print(f"  Warning: Could not remove obsolete file {item}: {e}")
-        
-        if removed_count > 0:
-            print(f"Cleaned up {removed_count} obsolete files")
-        else:
-            print("No obsolete files to clean up")
+                continue
             
-        print("✅ USB executable synchronization completed successfully")
+            if files_are_identical(src_f, dst_f):
+                print(f"  Up to date: {fname}")
+                continue
+            
+            try:
+                # Copy next to the old viewer and swap, so it is never left half written
+                shutil.copy2(src_f, temp_f)
+                os.replace(temp_f, dst_f)
+                result['executables_copied'] += 1
+                print(f"  Copied: {src_name} -> {fname}")
+            except Exception as e:
+                print(f"  Error copying {fname}: {e}")
+                result['errors'].append(f"Error copying {fname}: {e}")
+                if os.path.exists(temp_f):
+                    os.remove(temp_f)
+        
+        print("USB viewer synchronization finished")
         
     except Exception as e:
         error_msg = f"Error synchronizing executables to USB: {str(e)}"
