@@ -991,9 +991,19 @@ def move_file_to_usb(file_path, usb_path):
         return {'success': False, 'error': str(e)}
 
 
+# The viewers copied to USB drives: file in ~/executables -> name on the drive.
+# Only the read-only viewers belong here. The full ones, which can delete and upload
+# recordings, stay on the streamer. USB autolaunch looks for the names on the drive.
+USB_VIEWERS = {
+    'ViewerReadOnly-windows.exe': 'Viewer-windows.exe',
+    'ViewerReadOnly-linux': 'Viewer-linux',
+    'ViewerReadOnly-macos-x86_64': 'Viewer-macos-x86_64',
+    'ViewerReadOnly-macos-arm64': 'Viewer-macos-arm64',
+}
+
 def copy_executables_to_usb(usb_path):
     """
-    Copy executables to USB drive if they don't exist or are outdated.
+    Copy the read-only viewers to USB drive if they don't exist or are outdated.
     
     Args:
         usb_path: Path to the USB mount point
@@ -1062,17 +1072,15 @@ def copy_executables_to_usb(usb_path):
 
         # Step 2: Process each executable from local directory
         print("Step 2: Processing local executables...")
-        for fname in os.listdir(src_exec_dir):
-            src_f = os.path.join(src_exec_dir, fname)
+        for src_name, fname in USB_VIEWERS.items():
+            src_f = os.path.join(src_exec_dir, src_name)
             dst_f = os.path.join(usb_path, fname)
             orig_f = f"{dst_f}.orig"
             
-            # Only process actual executables
-            if (os.path.isfile(src_f) and 
-                (not '.' in fname or fname.endswith('.exe')) and 
-                not fname.endswith('.sha') and 
-                not fname.endswith('.version')):
-                
+            if not os.path.isfile(src_f):
+                print(f"  Warning: {src_name} is not on this streamer, skipping")
+                result['errors'].append(f"Viewer not found: {src_f}")
+            else:
                 action_taken = None
                 
                 # Check if we have a staged version to compare with

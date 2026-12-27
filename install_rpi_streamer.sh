@@ -653,6 +653,11 @@ check_and_download_executable() {
     
     printf "Checking %s executable...\n" "$platform"
     
+    # Keep the copy we already have if the check or download below fails
+    if [ -f "$local_file" ]; then
+        DOWNLOADED_FILES+=("$filename" "${filename}.version")
+    fi
+    
     if [ -z "$release_info" ] || [ "$release_info" = "null" ]; then
         echo "Warning: Could not process release info for $platform executable. Release may not exist or be unavailable."
         echo "Skipping $platform executable update check."
@@ -660,22 +665,16 @@ check_and_download_executable() {
     fi
     
     # Extract the specific asset's updated_at timestamp (more accurate than release published_at)
-    asset_updated_at=$(echo "$release_info" | jq -r ".assets[] | select(.browser_download_url | endswith(\"$(basename "$download_url")\")) | .updated_at")
+    asset_updated_at=$(echo "$release_info" | jq -r ".assets[]? | select(.name == \"$(basename "$download_url")\") | .updated_at")
     release_tag=$(echo "$release_info" | jq -r ".tag_name")
     
-    # Fallback to release published_at if asset updated_at is not available
     if [ -z "$asset_updated_at" ] || [ "$asset_updated_at" = "null" ]; then
-        asset_updated_at=$(echo "$release_info" | jq -r ".published_at // .created_at")
-        echo "  Note: Using release published_at as fallback for asset timestamp"
-    fi
-    
-    release_date="$asset_updated_at"
-    
-    if [ -z "$release_date" ] || [ "$release_date" = "null" ]; then
-        echo "Warning: Could not parse release date for $platform executable."
+        echo "Warning: $(basename "$download_url") is not in this release."
         echo "Skipping $platform executable update check."
         return 0  # Return success to continue gracefully
     fi
+    
+    release_date="$asset_updated_at"
     
     printf "  Remote release: %s (%s)\n" "$release_tag" "${release_date:0:10}"
     
@@ -714,7 +713,8 @@ check_and_download_executable() {
     if [ "$need_download" = "true" ]; then
         printf "  Downloading %s executable...\n" "$platform"
         printf "  URL: %s\n" "$download_url"
-        if curl -H "Cache-Control: no-cache" -L "$download_url?$(date +%s)" -o "$local_file"; then
+        # Download next to the old file and swap, so a failed download never replaces a working copy
+        if curl -f -H "Cache-Control: no-cache" -L "$download_url?$(date +%s)" -o "$local_file.part" && mv -f "$local_file.part" "$local_file"; then
             echo "  $platform executable downloaded successfully."
             # Store the release date for future comparisons
             echo "$release_date" > "$version_file"
@@ -756,17 +756,15 @@ if [ -z "$RELEASE_INFO" ] || [ "$RELEASE_INFO" = "null" ]; then
     echo "Skipping all executable update checks."
 else
     printf "✅ Release info fetched successfully\n"
-    
-    # Check and download Windows executables from GitHub Releases
-    check_and_download_executable "Windows" "Viewer-windows.exe" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer-windows.exe"
-
-    # Check and download macOS executables from GitHub Releases (architecture-specific)
-    check_and_download_executable "macOS Intel" "Viewer-macos-x86_64" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer-macos-x86_64"
-    check_and_download_executable "macOS Apple Silicon" "Viewer-macos-arm64" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer-macos-arm64"
-
-    # Check and download Linux executables from GitHub Releases  
-    check_and_download_executable "Linux" "Viewer-linux" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer-linux"
 fi
+
+# Download both versions for every platform. Only the read-only ones are copied to USB
+# drives (USB_VIEWERS in utils.py); the full ones stay on the streamer.
+for platform in windows.exe macos-x86_64 macos-arm64 linux; do
+    for edition in "" "ReadOnly"; do
+        check_and_download_executable "Viewer$edition-$platform" "Viewer$edition-$platform" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer$edition-$platform"
+    done
+done
 
 printf "StreamerViewer executable check completed.\n"
 
@@ -805,9 +803,11 @@ fi
 echo "✅ Executables directory cleanup completed"
 
 # Make the downloaded linux and macos executables executable
-[ -f "$HOME/executables/Viewer-linux" ] && chmod +x "$HOME/executables/Viewer-linux"
-[ -f "$HOME/executables/Viewer-macos-x86_64" ] && chmod +x "$HOME/executables/Viewer-macos-x86_64"
-[ -f "$HOME/executables/Viewer-macos-arm64" ] && chmod +x "$HOME/executables/Viewer-macos-arm64"
+for file in "$HOME"/executables/Viewer*-linux "$HOME"/executables/Viewer*-macos-*; do
+    if [ -f "$file" ] && [[ "$file" != *.version ]]; then
+        chmod +x "$file"
+    fi
+done
 
 # search and install latest version of mediamtx
 #only install MediaMTX if it does not exist or is not the latest version
