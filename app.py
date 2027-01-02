@@ -35,6 +35,7 @@ from pathlib import Path
 from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
 from utils import list_audio_inputs, list_video_inputs, find_usb_storage, move_file_to_usb, copy_executables_to_usb, DEFAULT_SETTINGS, SETTINGS_FILE, STREAMER_DATA_DIR,HEARTBEAT_FILE, is_streaming, is_recording, is_pid_running, STREAM_PIDFILE, is_gps_tracking, get_gps_tracking_status, load_settings, save_settings, get_hardwareid, get_app_version, get_active_recording_info, add_files_from_path, load_wifi_settings, save_wifi_settings, get_wifi_mode_status, reset_modem_at_command, load_cellular_settings, save_cellular_settings, get_cellular_status, get_video_duration_mediainfo
 import phone_track
+import sites
 
 # Use pymediainfo for fast video duration extraction - now imported in utils.py
 #this is a test
@@ -133,14 +134,14 @@ def gather_recording_files(compute_duration=True):
     return recording_files
 
 
-def _is_allowed_recording_path(file_path):
-    """Restrict on-demand duration lookups to files under the known recordings directories."""
+def _find_recordings_root(file_path):
+    """The recordings directory (on this device or the USB drive) that contains this file, None if neither does."""
     abs_path = os.path.abspath(file_path)
     allowed_roots = [os.path.abspath(os.path.join(STREAMER_DATA_DIR, 'recordings', 'webcam'))]
     usb_mount_point = find_usb_storage()
     if usb_mount_point:
         allowed_roots.append(os.path.abspath(os.path.join(usb_mount_point, 'streamerData', 'recordings', 'webcam')))
-    return any(abs_path == root or abs_path.startswith(root + os.sep) for root in allowed_roots)
+    return next((root for root in allowed_roots if abs_path.startswith(root + os.sep)), None)
 
 
 @app.route('/')
@@ -172,6 +173,7 @@ def upload_recordings():
     recording_files = gather_recording_files(compute_duration=False)
     return render_template(
         'upload_recordings.html',
+        sites=sites.SITES,
         active_tab='recordings',
         recording_files=recording_files,
         app_version=get_app_version(),
@@ -182,7 +184,7 @@ def upload_recordings():
 def recording_duration():
     """Lazily compute a single recording's duration (slow MediaInfo probe) on demand."""
     file_path = request.args.get('path', '')
-    if not file_path or not os.path.isfile(file_path) or not _is_allowed_recording_path(file_path):
+    if not file_path or not os.path.isfile(file_path) or not _find_recordings_root(file_path):
         return jsonify({'error': 'Invalid file path'}), 400
     return jsonify({'duration': get_video_duration_mediainfo(file_path)})
 
@@ -321,6 +323,7 @@ def stream_settings_page():
 def flight_settings_page():
     return render_template(
         'flight_settings.html',
+        sites=sites.SITES.values(),
         active_tab='flight_settings',
         settings=load_settings(),
         app_version=get_app_version()
@@ -456,6 +459,7 @@ def flight_settings_save():
     else:
         return render_template(
             'flight_settings.html',
+            sites=sites.SITES.values(),
             active_tab='flight_settings',
             settings=settings,
             app_version=get_app_version(),
@@ -1022,11 +1026,16 @@ def delete_track():
 
 @app.route('/hardware-id')
 def hardwareid():
-    """Get the hardware ID for this device"""
+    """
+    Lets the mobile app recognise this device on the network.
+
+    Returns the hostname, which the website knows too. The real hardware ID works as a
+    password for uploads, so never show it to others on the network. The field name is
+    what the app pages look for.
+    """
     try:
-        hw_id = get_hardwareid()
         return jsonify({
-            'hardwareid': hw_id,
+            'hardwareid': socket.gethostname(),
             'status': 'success'
         })
     except Exception as e:
@@ -1038,39 +1047,27 @@ def hardwareid():
 @app.route('/upload-recording', methods=['POST'])
 def upload_recording():
     from werkzeug.utils import secure_filename
-    import re
+    from urllib.parse import quote
     
     file_path = request.form.get('file_path')
-    if not file_path or not os.path.isfile(file_path):
+    root = _find_recordings_root(file_path) if file_path else None
+    if not root or not os.path.isfile(file_path):
         return jsonify({'error': 'Recording file not found.'}), 400
     
-    # Extract domain and rtmpkey from hierarchical file path
-    # Expected format: .../recordings/webcam/<domain>/<rtmpkey>/<filename>
+    # The website accepts a recording if its stream key belongs to this hardware ID.
+    # Ask first, so that a large video is not sent for nothing.
+    hardwareid = get_hardwareid()
     try:
-        # Get the relative path from the recordings/webcam directory
-        path_parts = file_path.replace('\\', '/').split('/')
-        
-        # Find the webcam directory and extract domain/rtmpkey from the path after it
-        webcam_idx = -1
-        for i, part in enumerate(path_parts):
-            if part == 'webcam':
-                webcam_idx = i
-                break
-        
-        if webcam_idx == -1 or webcam_idx + 2 >= len(path_parts):
-            return jsonify({'error': 'Invalid file path format. Expected: .../recordings/webcam/<domain>/<rtmpkey>/<filename>'}), 400
-        
-        domain = path_parts[webcam_idx + 1]
-        rtmpkey = path_parts[webcam_idx + 2]
-        
-        if not domain or not rtmpkey:
-            return jsonify({'error': 'Could not extract domain and rtmpkey from file path.'}), 400
-        
-        # Construct upload URL dynamically
-        upload_url = f"https://{domain}.org/ajaxservices.php?command=replacerecordings&rtmpkey={rtmpkey}"
-        
-    except Exception as e:
-        return jsonify({'error': f'Failed to parse file path: {e}'}), 400
+        site, rtmpkey = sites.recording_owner(file_path, root)
+        check = requests.post(f"{sites.api_url(site, 'checkupload')}&rtmpkey={quote(rtmpkey)}", data={'hardwareid': hardwareid}, timeout=30).json()
+    except requests.RequestException:
+        return jsonify({'error': f'Could not reach {sites.SITES[site]}'}), 502
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    if check.get('error'):
+        return jsonify({'error': check['error']}), 403
+    upload_url = f"{sites.api_url(site, 'replacerecordings')}&rtmpkey={quote(rtmpkey)}"
+
     # Generate unique upload ID for progress tracking
     upload_id = str(uuid.uuid4())
     
@@ -1110,7 +1107,10 @@ def upload_recording():
             # Use MultipartEncoder for upload with progress monitoring
             with open(file_path, 'rb') as f:
                 multipart_data = MultipartEncoder(
-                    fields={'video': (secure_filename(os.path.basename(file_path)), f, 'application/octet-stream')}
+                    fields={
+                        'hardwareid': hardwareid,
+                        'video': (secure_filename(os.path.basename(file_path)), f, 'application/octet-stream')
+                    }
                 )
                 
                 monitor = MultipartEncoderMonitor(multipart_data, progress_callback)
@@ -1125,8 +1125,8 @@ def upload_recording():
                 if response.status_code == 200:
                     try:
                         result = response.json()
-                    except:
-                        result = {'success': True, 'message': 'Upload completed', 'error': ''}
+                    except ValueError:
+                        result = {'error': 'Unexpected answer from the server'}
                 else:
                     result = {'error': f'Upload failed: {response.status_code}'}
                 
@@ -2422,7 +2422,7 @@ def restart_services():
 def delete_recording():
     data = request.get_json()
     file_path = data.get('file_path')
-    if not file_path or not os.path.isfile(file_path):
+    if not file_path or not os.path.isfile(file_path) or not _find_recordings_root(file_path):
         return jsonify({'error': 'Recording file not found.'}), 400
     try:
         os.remove(file_path)

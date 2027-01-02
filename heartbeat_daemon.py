@@ -703,8 +703,6 @@ def parse_throttled_status(throttled_output):
 def collect_system_stats():
     """Collect comprehensive system statistics for both heartbeat and web interface"""
     try:
-        hardwareid = get_hardwareid()
-        
         # Get system metrics using functions from app.py
         cpu = psutil.cpu_percent(interval=0.1)  # Short interval for daemon
         mem = psutil.virtual_memory().percent
@@ -720,7 +718,6 @@ def collect_system_stats():
         
         # Prepare comprehensive stats data
         stats_data = {
-            'hardwareid': hardwareid,
             'cpu': cpu,
             'mem': mem,
             'temp': temp,
@@ -1104,7 +1101,9 @@ def send_heartbeat():
             save_stats_to_file(stats_data)
             
             # Create enhanced payload for server with additional information
+            # The hardware ID goes only to the server: the local stats can be seen by anyone on the network
             server_payload = stats_data.copy()
+            server_payload['hardwareid'] = get_hardwareid()
             
             # Add streaming and recording status
             server_payload['is_streaming'] = is_streaming()

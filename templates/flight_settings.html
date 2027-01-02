@@ -25,8 +25,9 @@
                     </div>
                     <div style="flex: 1;">
                         <select id="domain" name="domain" required>
-                            <option value="gyropilots.org" {% if settings.domain == 'gyropilots.org' %}selected{% endif %}>gyropilots.org</option>
-                            <option value="gapilots.org" {% if settings.domain == 'gapilots.org' %}selected{% endif %}>gapilots.org</option>
+                            {% for site in sites %}
+                            <option value="{{ site }}" {% if settings.domain == site %}selected{% endif %}>{{ site }}</option>
+                            {% endfor %}
                         </select>
                         <small style="display: block;">Server domain</small>
                     </div>

@@ -758,12 +758,9 @@ else
     printf "✅ Release info fetched successfully\n"
 fi
 
-# Download both versions for every platform. Only the read-only ones are copied to USB
-# drives (USB_VIEWERS in utils.py); the full ones stay on the streamer.
+# Download the viewer for every platform. They are copied to USB drives (USB_VIEWERS in utils.py).
 for platform in windows.exe macos-x86_64 macos-arm64 linux; do
-    for edition in "" "ReadOnly"; do
-        check_and_download_executable "Viewer$edition-$platform" "Viewer$edition-$platform" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer$edition-$platform"
-    done
+    check_and_download_executable "Viewer-$platform" "Viewer-$platform" "$RELEASE_INFO" "https://github.com/tfelici/Streamer-Viewer/releases/download/$RELEASE_TAG/StreamerViewer-$platform"
 done
 
 printf "StreamerViewer executable check completed.\n"
@@ -803,7 +800,7 @@ fi
 echo "✅ Executables directory cleanup completed"
 
 # Make the downloaded linux and macos executables executable
-for file in "$HOME"/executables/Viewer*-linux "$HOME"/executables/Viewer*-macos-*; do
+for file in "$HOME"/executables/Viewer-linux "$HOME"/executables/Viewer-macos-*; do
     if [ -f "$file" ] && [[ "$file" != *.version ]]; then
         chmod +x "$file"
     fi
@@ -1380,10 +1377,10 @@ register_device_with_console() {
             return 1
         fi
         
-        # Create device info file for server management
+        # Create device info file for server management. The hardware ID works as a password for
+        # uploads, so it is never written to the SD card
         cat > "$HOME/device-info.json" << EOF
 {
-    "hardwareid": "$hardwareid",
     "hostname": "$(hostname)",
     "http_port": $http_port,
     "ssh_port": $ssh_port,
@@ -1818,6 +1815,11 @@ if [ "$hardwareid" = "unknown" ] || [ -z "$hardwareid" ]; then
     hardwareid=$(cat /sys/class/net/*/address 2>/dev/null | head -1 | tr -d ':' || echo "fallback-$(date +%s)")
 fi
 
+# Remove the hardware ID that earlier versions wrote to the SD card
+if [ -f "$HOME/device-info.json" ]; then
+    sed -i '/"hardwareid"/d' "$HOME/device-info.json"
+fi
+
 echo "📋 Hardware ID: $hardwareid"
 echo "🔗 Registering device with hardware console..."
 # Remote Access Setup
@@ -1950,7 +1952,7 @@ else
         current_hotspot_ip=$(echo "$settings_response" | jq -r '.wifi.hotspot_ip // "192.168.4.1"')
         
         # Use current settings as defaults, with fallbacks
-        default_ssid="${current_hotspot_ssid:-RPI-Streamer-${hardwareid: -6}}"
+        default_ssid="${current_hotspot_ssid:-$(hostname)}"
         default_password="${current_hotspot_password:-rpistreamer123}"
         default_channel="${current_hotspot_channel:-6}"
         default_ip="${current_hotspot_ip:-192.168.4.1}"

@@ -25,9 +25,10 @@ import queue
 import signal
 import re
 import os
+import socket
 from datetime import datetime
 from typing import Dict, List, Optional
-from utils import generate_gps_track_id, calculate_distance, cleanup_pidfile, load_settings, save_settings, get_hardwareid, STREAMER_DATA_DIR, copy_executables_to_usb, get_tracks_dir, track_file_header, format_track_point
+from utils import generate_gps_track_id, calculate_distance, cleanup_pidfile, load_settings, save_settings, STREAMER_DATA_DIR, copy_executables_to_usb, get_tracks_dir, track_file_header, format_track_point
 from gps_client import get_gnss_location
 
 # GPS functionality available via GPS daemon client
@@ -417,7 +418,7 @@ class GPSTracker:
         settings = load_settings()
         self.pending_init_pars = {
             'aircraft_reg': settings.get('vehicle', '').strip(),
-            'cameraid': get_hardwareid(),
+            'cameraid': socket.gethostname(),  # how the website identifies this device
             'flight_visibility': FLIGHT_VISIBILITY_CODES.get(settings.get('gps_flight_visibility', 'public'), ''),
         }
         

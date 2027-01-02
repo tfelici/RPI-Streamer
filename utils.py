@@ -991,19 +991,12 @@ def move_file_to_usb(file_path, usb_path):
         return {'success': False, 'error': str(e)}
 
 
-# The viewers copied to USB drives: file in ~/executables -> name on the drive.
-# Only the read-only viewers belong here. The full ones, which can delete and upload
-# recordings, stay on the streamer. USB autolaunch looks for the names on the drive.
-USB_VIEWERS = {
-    'ViewerReadOnly-windows.exe': 'Viewer-windows.exe',
-    'ViewerReadOnly-linux': 'Viewer-linux',
-    'ViewerReadOnly-macos-x86_64': 'Viewer-macos-x86_64',
-    'ViewerReadOnly-macos-arm64': 'Viewer-macos-arm64',
-}
+# The viewers copied to USB drives, from ~/executables. USB autolaunch looks for these names.
+USB_VIEWERS = ['Viewer-windows.exe', 'Viewer-linux', 'Viewer-macos-x86_64', 'Viewer-macos-arm64']
 
 def copy_executables_to_usb(usb_path):
     """
-    Copy the read-only viewers to USB drive if they don't exist or are outdated.
+    Copy the viewers to USB drive if they don't exist or are outdated.
     
     Args:
         usb_path: Path to the USB mount point
@@ -1055,13 +1048,13 @@ def copy_executables_to_usb(usb_path):
             return result
 
         # Only ever touch the viewer files: anything else on the drive belongs to the user
-        for src_name, fname in USB_VIEWERS.items():
-            src_f = os.path.join(src_exec_dir, src_name)
+        for fname in USB_VIEWERS:
+            src_f = os.path.join(src_exec_dir, fname)
             dst_f = os.path.join(usb_path, fname)
             temp_f = f"{dst_f}.part"
             
             if not os.path.isfile(src_f):
-                print(f"  Warning: {src_name} is not on this streamer, skipping")
+                print(f"  Warning: {fname} is not on this streamer, skipping")
                 result['errors'].append(f"Viewer not found: {src_f}")
                 continue
             
@@ -1074,7 +1067,7 @@ def copy_executables_to_usb(usb_path):
                 shutil.copy2(src_f, temp_f)
                 os.replace(temp_f, dst_f)
                 result['executables_copied'] += 1
-                print(f"  Copied: {src_name} -> {fname}")
+                print(f"  Copied: {fname}")
             except Exception as e:
                 print(f"  Error copying {fname}: {e}")
                 result['errors'].append(f"Error copying {fname}: {e}")
@@ -1107,6 +1100,9 @@ def get_hardwareid():
     """
     Get the hardware ID using the same logic as the installation script.
     First tries to get CPU serial from /proc/cpuinfo, then falls back to MAC address.
+
+    It works as a password for uploads, so always read it from the hardware with this function:
+    never write it to the SD card or a USB drive, or show it to others on the network.
     """
     try:
         # First try to get CPU serial from /proc/cpuinfo (Raspberry Pi)

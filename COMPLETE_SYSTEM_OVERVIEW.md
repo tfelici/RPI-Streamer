@@ -152,7 +152,7 @@ Centralized console for managing multiple devices, settings, and monitoring syst
 
 ## 🖥️ Streamer Viewer - Desktop Analysis Platform
 
-The installer downloads both versions of the viewer to `~/executables` on the RPI Streamer and keeps them up to date. Only the read-only version, which cannot delete or upload recordings, is copied to USB drives. It is saved there as `Viewer-windows.exe`, `Viewer-linux`, `Viewer-macos-x86_64` and `Viewer-macos-arm64`, the names USB autolaunch looks for.
+The installer downloads the viewer to `~/executables` on the RPI Streamer and keeps it up to date. It is copied to USB drives as `Viewer-windows.exe`, `Viewer-linux`, `Viewer-macos-x86_64` and `Viewer-macos-arm64`, the names USB autolaunch looks for.
 
 ### Advanced GPS Track Visualization
 

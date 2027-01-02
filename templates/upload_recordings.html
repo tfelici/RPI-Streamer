@@ -121,6 +121,16 @@
                         statusText.textContent = `Uploading ${fileName}... (${i + 1}/${filesToUpload.length})`;
                         statusText.style.marginBottom = '0.5rem';
                         uploadContainer.appendChild(statusText);
+                        const removeProgress = () => {
+                            // Errors stay visible in the result list
+                            if (statusText.style.color === 'red') {
+                                const li = document.createElement('li');
+                                li.style.color = 'red';
+                                li.textContent = statusText.textContent;
+                                resultList.appendChild(li);
+                            }
+                            uploadContainer.remove();
+                        };
 
                         const progressContainer = document.createElement('div');
                         progressContainer.style.display = 'flex';
@@ -159,7 +169,7 @@
                             if (result.error) {
                                 statusText.style.color = 'red';
                                 statusText.textContent = `Error uploading ${fileName}: ${result.error}`;
-                                uploadContainer.remove();
+                                removeProgress();
                                 continue;
                             }
 
@@ -172,7 +182,7 @@
                                     await fetch(`/cancel-upload/${uploadId}`, { method: 'POST' });
                                     statusText.style.color = 'red';
                                     statusText.textContent = `Upload cancelled: ${fileName}`;
-                                    uploadContainer.remove();
+                                    removeProgress();
                                     // Remove from active uploads immediately
                                     const index = activeUploads.indexOf(uploadId);
                                     if (index > -1) activeUploads.splice(index, 1);
@@ -211,7 +221,7 @@
                                             if (progressData.error) {
                                                 statusText.style.color = 'red';
                                                 statusText.textContent = `Error uploading ${fileName}: ${progressData.error}`;
-                                                uploadContainer.remove();
+                                                removeProgress();
                                                 eventSource.close();
                                                 return;
                                             }
@@ -254,7 +264,7 @@
                                                         }
                                                     }
                                                 }
-                                                uploadContainer.remove();
+                                                removeProgress();
                                                 eventSource.close();
 
                                                 // Remove from active uploads
@@ -277,7 +287,7 @@
                                             } else if (progressData.status === 'error') {
                                                 statusText.style.color = 'red';
                                                 statusText.textContent = `Error uploading ${fileName}: ${progressData.error}`;
-                                                uploadContainer.remove();
+                                                removeProgress();
                                                 eventSource.close();
 
                                                 // Remove from active uploads
@@ -286,7 +296,7 @@
                                             } else if (progressData.status === 'cancelled') {
                                                 statusText.style.color = 'red';
                                                 statusText.textContent = `Upload cancelled: ${fileName}`;
-                                                uploadContainer.remove();
+                                                removeProgress();
                                                 eventSource.close();
 
                                                 // Remove from active uploads
@@ -304,7 +314,7 @@
                                     if (!cancelled) {
                                         statusText.style.color = 'red';
                                         statusText.textContent = `Error uploading ${fileName}: Connection lost`;
-                                        uploadContainer.remove();
+                                        removeProgress();
                                         // Remove from active uploads
                                         const index = activeUploads.indexOf(uploadId);
                                         if (index > -1) activeUploads.splice(index, 1);
@@ -319,7 +329,7 @@
                         } catch (e) {
                             statusText.style.color = 'red';
                             statusText.textContent = `Error uploading ${fileName}: ${e.message}`;
-                            uploadContainer.remove();
+                            removeProgress();
                         }
                     }
                 };
@@ -369,8 +379,11 @@
                 // Handle both Windows and Unix path separators
                 const filename = file.split(/[/\\]/).pop();
 
-                // Construct URL dynamically
-                const baseUrl = `https://${domain}.org/ajaxservices.php`;
+                const site = {{ sites|tojson }}[domain]; // folder name -> domain
+                if (!site) {
+                    return { error: `Unknown site: ${domain}` };
+                }
+                const baseUrl = `https://${site}/ajaxservices.php`;
                 let url = new URL(baseUrl);
                 url.searchParams.set('command', 'getrecordingsinfo');
                 url.searchParams.set('rtmpkey', rtmpkey);

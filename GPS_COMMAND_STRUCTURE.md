@@ -5,30 +5,19 @@ The GPS control system maintains consistent JSON command structures throughout t
 
 ## Command Flow Structure
 
-### 1. Web UI → Server (heartbeat.php)
-**Request Format:**
+### 1. Web UI → Server
+Commands are queued by the website the streamer belongs to (`admin-ajax.php`, action `streamer_command`, logged-in owner only) or by the Streamer Admin console (`admin/admin_api.php`, command `queue_device_command`). `heartbeat.php` only delivers commands; it does not accept them.
+
 ```javascript
-// FormData sent via POST to heartbeat.php
 {
-    "command": "queue_device_command",     // Fixed command type for all device commands
     "hardwareid": "device-id",             // Target device identifier  
     "device_command": "gps-control",       // The actual command type
     "device_action": "start" | "stop"      // The action to perform
 }
 ```
 
-### 2. Server Storage (heartbeat.php queue)
-**Queue File Format (`data/commands_{hardwareid}.json`):**
-```json
-[
-    {
-        "command": "gps-control",           // Converted from device_command
-        "action": "start",                  // Converted from device_action
-        "timestamp": 1727344800,            // Unix timestamp
-        "queued_at": "2025-09-26 12:00:00" // Human-readable timestamp
-    }
-]
-```
+### 2. Server Storage
+Each command is a row in the `streamer_commands` database table: `hardwareid`, `command`, `action`, `settings` (JSON, only for `settings-update`) and `queued_at`. `heartbeat.php` deletes the row when it delivers the command. Only the 10 newest commands of a device are kept.
 
 ### 3. Server → Device (heartbeat response)
 **JSON Response Format:**
@@ -76,7 +65,7 @@ def process_server_command(response_data):
 1. **Parameter Naming Convention:**
    - Web UI uses `device_command` and `device_action` to be explicit about queuing device commands
    - Internal system uses `command` and `action` for cleaner JSON structure
-   - heartbeat.php handles the translation between these naming conventions
+   - The queue functions handle the translation between these naming conventions
 
 2. **Command Types:**
    - `gps-control` is the standardized command type for all GPS operations
