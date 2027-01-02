@@ -174,10 +174,10 @@ if [ -d .git ]; then
         echo "Repository updated to latest $BRANCH_NAME branch"
         #run upgrade settings script if it exists
         if [ -f upgrade_settings.py ]; then
-            echo "Running upgrade script to migrate cellular settings..."
+            echo "Running upgrade script..."
             python3 upgrade_settings.py || echo "Upgrade script encountered an error, but continuing with installation..."
         else
-            echo "No upgrade script found, skipping cellular settings migration..."
+            echo "No upgrade script found, skipping..."
         fi
     else
         echo "✅ Already up to date on $BRANCH_NAME branch"
@@ -253,10 +253,10 @@ if [ -d .git ]; then
             
             #run upgrade settings script if it exists
             if [ -f upgrade_settings.py ]; then
-                echo "Running upgrade script to migrate cellular settings..."
+                echo "Running upgrade script..."
                 python3 upgrade_settings.py || echo "Upgrade script encountered an error, but continuing with installation..."
             else
-                echo "No upgrade script found, skipping cellular settings migration..."
+                echo "No upgrade script found, skipping..."
             fi
             
             # Continue with installation since we made changes
@@ -1813,11 +1813,6 @@ hardwareid=$(cat /proc/cpuinfo | grep Serial | cut -d ' ' -f 2 2>/dev/null || ec
 if [ "$hardwareid" = "unknown" ] || [ -z "$hardwareid" ]; then
     # Fallback to MAC address if no serial number
     hardwareid=$(cat /sys/class/net/*/address 2>/dev/null | head -1 | tr -d ':' || echo "fallback-$(date +%s)")
-fi
-
-# Remove the hardware ID that earlier versions wrote to the SD card
-if [ -f "$HOME/device-info.json" ]; then
-    sed -i '/"hardwareid"/d' "$HOME/device-info.json"
 fi
 
 echo "📋 Hardware ID: $hardwareid"
