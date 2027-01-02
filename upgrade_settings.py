@@ -24,7 +24,7 @@ def remove_saved_hardware_id():
                 json.dump(info, f, indent=4)
 
     # Logs of earlier versions that nothing writes to any more
-    old_logs = glob.glob('/var/log/gps_startup_manager.log*')
+    old_logs = glob.glob('/var/log/gps_startup_manager.log*') + glob.glob('/var/log/heartbeat_daemon.log*')
     if os.path.isfile('/etc/systemd/journald.conf.d/99-volatile.conf'):  # The system log is only kept in RAM
         old_logs += glob.glob('/var/log/journal/*')
     if old_logs:
